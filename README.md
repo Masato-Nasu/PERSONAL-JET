@@ -2,7 +2,7 @@
 
 那須雅人のオリジナル機体で遊べる、ブラウザ向けフライトシミュレーター＆空戦ゲームです。
 
-[ブラウザで遊ぶ](https://personal-jet-flight-nasu.sunny-seed-0354.chatgpt.site/)
+[ブラウザで遊ぶ](https://masato-lab.pages.dev/apps/fighter-jet/)
 
 - **シューティング** — 海上で敵機と交戦。機関銃と誘導ミサイルを使用できます。
 - **自由飛行** — 滑走路から離陸し、島の周囲を飛んで着陸できます。
