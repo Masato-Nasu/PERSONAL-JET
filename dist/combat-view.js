@@ -20,7 +20,9 @@ const aircraftPanels=[
   [[1,7,9,3],'#758183'],[[2,4,10,8],'#8e9999'],[[11,13,15,17],'#8c9999'],[[12,14,16,18],'#66777d'],
   [[0,5,6],'#465963']
 ];
+// bodies=false のときは照準や目印だけを描く。敵機・煙・爆発は combat-fx.js が3Dで描く。
 export function combatView(canvas){
+  let bodies=true;
   const ctx=canvas.getContext('2d');let w=1,h=1,focal=1,camera;
   function resize(width,height,dpr){
     const ratio=Math.min(dpr,1.35);w=width;h=height;
@@ -45,6 +47,7 @@ export function combatView(canvas){
   function drone(d,p,locked,tracking,guided,range,lock){
     const r=Math.min(39,Math.max(5,4.7*focal/p.depth)),x=p.x,y=p.y;
     if(x<-45||x>w+45||y<-45||y>h+45)return;
+    if(bodies){
     attitude.set(d.pitch,-d.heading,-d.bank,'YXZ');
     const vertices=aircraftVertices.map(([vx,vy,vz])=>{
       offset.set(vx,vy,vz).applyEuler(attitude);
@@ -55,6 +58,7 @@ export function combatView(canvas){
       return coords.every(Boolean)?{coords,color,depth:coords.reduce((sum,q)=>sum+q.depth,0)/coords.length}:null;
     }).filter(Boolean).sort((a,b)=>b.depth-a.depth);
     for(const panel of panels)polygon(panel.coords.map(q=>[q.x,q.y]),d.flash?'#fff0cc':panel.color);
+    }
     const a=Math.max(guided?17:10,r+6), b=Math.max(guided?13:8,r*.60+6), k=6;
     const mark=locked?'#ffe4a5':guided||tracking?'#ffae8e':'#ed928a';
     ctx.save();ctx.translate(x,y);
@@ -223,21 +227,22 @@ export function combatView(canvas){
     if(state.destruction){
       const flash=Math.max(0,1-state.destruction.age/.26);
       if(flash){ctx.fillStyle='rgba(255,185,117,'+flash*.22+')';ctx.fillRect(0,0,w,h);}
-      renderDestruction(state.destruction);
+      if(bodies)renderDestruction(state.destruction);
       return;
     }
     if(state.flash>0){ctx.fillStyle='rgba(195,39,21,'+state.flash*.38+')';ctx.fillRect(0,0,w,h);}
-    renderSmoke(state.smoke);
+    if(bodies)renderSmoke(state.smoke);
     const enemies=state.enemies.filter(d=>d.hp>0).map(d=>[d,point(d.p)]).filter(([,p])=>p).sort((a,b)=>b[1].depth-a[1].depth);
     for(const [d,p] of enemies)drone(d,p,state.target===d.id,state.tracking===d.id,state.guide===d,
       Math.hypot(d.p.x-flight.x,d.p.y-flight.y,d.p.z-flight.z),state.lock);
     for(const s of state.shots){
       if(s.kind==='missile'||s.kind==='enemyMissile'){
         const nose=point(s.p);
-        renderMissile(s,nose);
+        if(bodies)renderMissile(s,nose);
         if(!state.result)missileMarker(s,flight,nose);
         continue;
       }
+      if(!bodies)continue;
       const p=point(s.p),last=point(s.last);if(!p||!last)continue;
       const radius=s.kind==='enemy'?2:1.6;
       const dx=p.x-last.x,dy=p.y-last.y;
@@ -246,7 +251,7 @@ export function combatView(canvas){
       stroke([[p.x-dx*2.5,p.y-dy*2.5],[p.x,p.y]],c,radius);
       ctx.fillStyle=c;ctx.beginPath();ctx.arc(p.x,p.y,radius*.61,0,Math.PI*2);ctx.fill();ctx.restore();
     }
-    for(const b of state.bursts){
+    if(bodies)for(const b of state.bursts){
       const p=point(b.p);if(!p)continue;
       const t=1-b.life/b.total,r=Math.min(100,(2+t*12)*focal/p.depth);
       ctx.save();ctx.globalAlpha=1-t;
@@ -293,5 +298,5 @@ export function combatView(canvas){
       stroke([[x,y-13],[x,y-5]],c,1);stroke([[x,y+5],[x,y+13]],c,1);
     }
   }
-  return {resize,render};
+  return {resize,render,markersOnly(){bodies=false;}};
 }

@@ -1,11 +1,11 @@
 const prefix='personal-jet-';
-const version=prefix+'14';
+const version=prefix+'15';
 const assets=[
-  './index.html','./style.css?v=carrier-deck','./app.js?v=carrier-formation',
-  './physics.js','./physics.js?v=counterfire','./physics.js?v=carrier-recovery','./physics.js?v=tighter-turns','./world.js','./carrier.js','./gun-mounts.js',
-  './combat.js?v=missile-trail','./combat.js?v=carrier-formation','./combat-view.js?v=missile-marker',
+  './index.html','./style.css?v=carrier-deck','./app.js?v=golden-hour',
+  './physics.js','./physics.js?v=counterfire','./physics.js?v=carrier-recovery','./physics.js?v=tighter-turns','./world.js?v=golden-hour','./atmosphere.js','./builder.js','./scenery.js','./carrier-view.js','./combat-fx.js','./carrier.js','./gun-mounts.js',
+  './combat.js?v=missile-trail','./combat.js?v=carrier-formation','./combat-view.js?v=golden-hour',
   './cockpit-view.js','./canopy-panes.js','./jet-finish.js?v=mirror-canopy',
-  './jet-hardware.js?v=wing-guns','./lite.js?v=carrier-deck',
+  './jet-hardware.js?v=wing-guns','./lite.js?v=golden-hour',
   './vendor/three.module.js','./vendor/three.core.js','./vendor/GLTFLoader.js',
   './vendor/BufferGeometryUtils.js','./vendor/SkeletonUtils.js',
   './models/personal-jet-stl.glb','./models/jet-surface-ao.bin',

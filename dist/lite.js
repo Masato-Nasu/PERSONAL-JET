@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {heightAt} from './world.js';
+import {heightAt} from './world.js?v=golden-hour';
 import {carrierSurfaces} from './carrier.js';
 import {clamp} from './physics.js?v=counterfire';
 import {makeJetStencil,sampleJetStencil,loadJetOcclusion} from './jet-finish.js?v=mirror-canopy';

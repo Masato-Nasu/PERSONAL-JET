@@ -1,16 +1,18 @@
 import * as T from 'three';
 import {GLTFLoader} from './vendor/GLTFLoader.js';
 import {advance,clamp,demoDuration,demoFlight,initialFlight,rideHeight,runway,startManeuver} from './physics.js?v=tighter-turns';
-import {createWorld,heightAt} from './world.js';
-import {carrierDeck,carrierSurfaces,deckHeight,initialCarrierFlight} from './carrier.js';
-import {createLite} from './lite.js?v=carrier-deck';
+import {heightAt} from './world.js?v=golden-hour';
+import {carrierDeck,deckHeight,initialCarrierFlight} from './carrier.js';
+import {createLite} from './lite.js?v=golden-hour';
 import {initialCombatFlight,startCombat,advanceCombat} from './combat.js?v=carrier-formation';
-import {combatView} from './combat-view.js?v=missile-marker';
+import {combatView} from './combat-view.js?v=golden-hour';
 import {jetFinishMaterial,loadJetOcclusion} from './jet-finish.js?v=mirror-canopy';
 
 import {createJetHardware} from './jet-hardware.js?v=wing-guns';
 import {cockpitEye,cockpitFov,paintCockpit} from './cockpit-view.js';
 
+// 3D表示だけで使う部品。簡易表示の端末では読み込まない。
+const loadScenery=()=>Promise.all([import('./scenery.js'),import('./combat-fx.js')]);
 const el=id=>document.getElementById(id);
 const buttons={combat:el('combat-start'),gun:el('gun'),missile:el('missile'),start:el('start'),carrier:el('carrier-start'),demo:el('demo'),camera:el('camera'),reset:el('reset'),home:el('home'),brake:el('brake')};
 const power=el('power'), stick=el('stick'), mapCanvas=el('map').querySelector('canvas');
@@ -30,36 +32,21 @@ const headingRotation=new T.Quaternion();
 const yAxis=new T.Vector3(0,1,0);
 const chaseProjection=new T.Vector3();
 const modelPosition=new T.Vector3(), eye=new T.Vector3(), focus=new T.Vector3(), desired=new T.Vector3();
+// 描画が追いつかない端末では、解像度を段階的に下げる。
+const pace={sum:0,count:0,scale:1};
 let renderWorld, renderer, lite, mode='intro', flight=initialFlight(), loaded=false, cockpit=false, elapsed=0;
-let audio, lastText='', lastHud=0, chaseRollScreen=null, carrierMesh;
+let audio, lastText='', lastHud=0, chaseRollScreen=null, fx;
 const carrierGround=(x,z)=>Math.max(heightAt(x,z),deckHeight(x,z));
 const groundAt=(x,z)=>mode==='carrier'?carrierGround(x,z):heightAt(x,z);
 const isPiloting=()=>mode==='manual'||mode==='combat'||mode==='carrier';
 const mobile=navigator.maxTouchPoints>0||matchMedia('(any-pointer: coarse)').matches;
 let viewWidth=innerWidth,viewHeight=innerHeight, portraitIntro=false;
 
-function addCarrier(){
-  const positions=[],colors=[],color=new T.Color();
-  for(const {points,color:paint} of carrierSurfaces().flat()){
-    color.set(paint);
-    for(let i=1;i<points.length-1;i++){
-      for(const point of [points[0],points[i],points[i+1]]){
-        positions.push(...point);colors.push(color.r,color.g,color.b);
-      }
-    }
-  }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geometry.computeVertexNormals();
-  const ship=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,roughness:.86}));
-  ship.visible=false;scene.add(ship);return ship;
-}
 function addShadow(){
   const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;
   const c=canvas.getContext('2d');
   const gradient=c.createRadialGradient(64,64,4,64,64,64);
-  gradient.addColorStop(0,'rgba(12,14,15,.65)');gradient.addColorStop(.48,'rgba(12,14,15,.42)');gradient.addColorStop(1,'rgba(12,14,15,0)');
+  gradient.addColorStop(0,'rgba(12,14,15,.55)');gradient.addColorStop(.48,'rgba(12,14,15,.30)');gradient.addColorStop(1,'rgba(12,14,15,0)');
   c.fillStyle=gradient;c.fillRect(0,0,128,128);
   const mat=new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
   const mesh=new T.Mesh(new T.PlaneGeometry(11,6),mat);mesh.rotation.x=-Math.PI/2;scene.add(mesh);return mesh;
@@ -161,13 +148,20 @@ function resize(){
   if(cockpit)paintCockpit(el('cockpit-frame'),viewWidth,viewHeight,devicePixelRatio);
   effects.resize(viewWidth,viewHeight,devicePixelRatio);
   if(renderer){
-    renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.25:1.55));
+    renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.35:1.55)*pace.scale);
     renderer.setSize(viewWidth,viewHeight);
   }else{lite.resize(viewWidth,viewHeight,devicePixelRatio);}
 }
 function throttleAvailable(available){
   power.tabIndex=available?0:-1;
   power.setAttribute('aria-disabled',String(!available));
+}
+function keepPace(milliseconds){
+  if(!renderer||document.hidden||milliseconds>250)return;
+  pace.sum+=milliseconds;pace.count++;
+  if(pace.count<50)return;
+  const average=pace.sum/pace.count;pace.sum=pace.count=0;
+  if(average>24&&pace.scale>.6){pace.scale=Math.max(.6,pace.scale*.85);resize();}
 }
 function updateThrottle(){
   const value=Math.round(flight.throttle*100), text=value+'%';
@@ -210,7 +204,7 @@ function begin(next){
   keys.clear();resetTouch();setCockpit(false);elapsed=0;mode=next;maneuverNotice=null;
   const isCombat=next==='combat', isCarrier=next==='carrier', canPilot=isPiloting();
   flight=isCombat?initialCombatFlight(initialFlight()):isCarrier?initialCarrierFlight():initialFlight();
-  if(carrierMesh)carrierMesh.visible=isCarrier;
+  renderWorld?.showCarrier(isCarrier);fx?.clear();
   chaseRollScreen=null;
   battle=isCombat?startCombat(flight):null;
   carrierLeg=isCarrier?'launch':null;
@@ -476,7 +470,10 @@ function visual(shadow,time,dt){
       }
     }
   }
-  if(renderer){renderWorld(camera,time);renderer.render(scene,camera);}
+  if(renderer){
+    fx.update(camera,viewHeight,displayed,battle,airframe,time,dt);
+    renderWorld.update(camera,time,modelPosition,lift);renderer.render(scene,camera);
+  }
   else lite.render(camera,airframe,displayed,time,mode==='carrier',terrainHeight);
   if(battle)effects.render(camera,flight,battle);
 }
@@ -640,8 +637,9 @@ async function setup(){
     renderer=new T.WebGLRenderer({canvas,context,antialias:true});
     renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.03;
     el('view').append(canvas);
+    const [{createWorld},{createCombatFx}]=await loadScenery();
     renderWorld=createWorld(scene,renderer);
-    carrierMesh=addCarrier();
+    fx=createCombatFx(scene);effects.markersOnly();
     scene.add(airframe);
   }else{
     lite=await createLite(hardware.group);
@@ -653,11 +651,13 @@ async function setup(){
   window.visualViewport?.addEventListener('resize',resize);
   buttonEvents();
   if(renderer){
-    const [model,occlusion]=await Promise.all([
+    const [model,occlusion,outline]=await Promise.all([
       new GLTFLoader().loadAsync('./models/personal-jet-stl.glb'),
-      loadJetOcclusion('./models/jet-surface-ao.bin')
+      loadJetOcclusion('./models/jet-surface-ao.bin'),
+      fetch('./models/personal-jet-stl-lite.json').then(r=>r.ok?r.json():null).catch(()=>null)
     ]);
     const finish=jetFinishMaterial();
+    finish.roughness=.44;finish.clearcoat=.26;
     model.scene.traverse(object=>{
       if(!object.isMesh)return;
       if(object.geometry.attributes.position.count!==occlusion.length)throw Error('Airframe shading does not match the model');
@@ -665,8 +665,16 @@ async function setup(){
       object.material=finish;
     });
     airframe.add(model.scene);
+    if(outline){
+      // 影は軽い方の機体モデルで落とす。
+      const shape=new T.BufferGeometry();
+      shape.setAttribute('position',new T.Float32BufferAttribute(outline.p.flat(),3));shape.setIndex(outline.i.flat());
+      const caster=new T.Mesh(shape,new T.MeshBasicMaterial({colorWrite:false,depthWrite:false,side:T.DoubleSide}));
+      caster.castShadow=true;airframe.add(caster);
+    }
   }
   let last=performance.now(), accumulator=0;
+  const started=last;
   function tick(milliseconds){
     const time=milliseconds/1000, dt=clamp((milliseconds-last)/1000,0,.25);last=milliseconds;
     if(mode==='demo'){
@@ -678,6 +686,7 @@ async function setup(){
     if(mode!=='intro')hud(time);
     audioFrame();
     visual(shadow,time,dt||.016);
+    if(milliseconds-started>4000)keepPace(dt*1000);
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
